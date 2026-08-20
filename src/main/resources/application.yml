@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: helpdesk
+
+  datasource:
+    url: jdbc:h2:file:./data/helpdesk;MODE=PostgreSQL;AUTO_SERVER=TRUE
+    username: sa
+    password:
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  ai:
+    # OPENAI_API_KEY가 없어도 앱은 시작된다. 실제 모델 사용은 HELPDESK_AI_ENABLED=true로 켠다.
+    model:
+      chat: ${SPRING_AI_MODEL_CHAT:openai}
+      embedding: ${SPRING_AI_MODEL_EMBEDDING:openai}
+    openai:
+      # 키는 소스에 넣지 않는다. export OPENAI_API_KEY="sk-..."
+      # 기본값이 있어 키가 없어도 앱은 뜬다 — 실제 모델 호출 시점에만 401 이 난다.
+      api-key: ${OPENAI_API_KEY:not-set}
+      chat:
+        options:
+          model: gpt-4o-mini
+          temperature: 0.2
+      embedding:
+        options:
+          model: text-embedding-3-small
+    # 운영에서는 프롬프트 원문 로깅을 반드시 끈다(개인정보가 그대로 쌓인다).
+    chat:
+      observations:
+        log-prompt: false
+      client:
+        observations:
+          log-prompt: false
+
+server:
+  port: 8080
+  error:
+    include-message: never
+
+# Spring AI 사용 여부. false면 외부 API 없이 로컬 RAG·도구 폴백으로 동작한다.
+helpdesk:
+  ai:
+    enabled: ${HELPDESK_AI_ENABLED:false}
+  rag:
+    top-k: 5
+    similarity-threshold: 0.12
+    chunk-size: 800
+    chunk-overlap: 120
+  memory:
+    max-messages: 20
+  safety:
+    max-question-chars: 4000
+  stream:
+    token-delay-ms: 12
+  approval:
+    admin-token: ${HELPDESK_ADMIN_TOKEN:dev-admin-token}
+
+# API 문서 · Swagger UI
+# 화면 http://localhost:8080/swagger-ui.html · 문서 /v3/api-docs
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+    display-request-duration: true
+    doc-expansion: none
+  default-produces-media-type: application/json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: helpdesk
+
+logging:
+  level:
+    com.skala.helpdesk: INFO

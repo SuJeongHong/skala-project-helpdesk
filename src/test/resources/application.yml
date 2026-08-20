@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:helpdesk-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  ai:
+    model:
+      chat: none
+      embedding: none
+    openai:
+      api-key: disabled
+
+helpdesk:
+  ai:
+    enabled: false
+  stream:
+    token-delay-ms: 0
+  approval:
+    admin-token: test-admin-token
