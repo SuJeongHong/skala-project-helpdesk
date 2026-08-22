@@ -1,5 +1,8 @@
 package com.skala.helpdesk.config;
 
+import com.skala.helpdesk.advisor.AuditAdvisor;
+import com.skala.helpdesk.advisor.SafetyAdvisor;
+import com.skala.helpdesk.advisor.TokenMeterAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
@@ -9,7 +12,6 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -20,16 +22,16 @@ import org.springframework.context.annotation.Configuration;
 public class AiConfig {
 
     @Bean
-    @ConditionalOnBean(EmbeddingModel.class)
     @ConditionalOnMissingBean(VectorStore.class)
     VectorStore helpDeskVectorStore(EmbeddingModel embeddingModel) {
         return SimpleVectorStore.builder(embeddingModel).build();
     }
 
     @Bean
-    @ConditionalOnBean({ChatModel.class, VectorStore.class, ChatMemory.class})
     ChatClient helpDeskChatClient(ChatModel chatModel, VectorStore vectorStore,
-                                  ChatMemory chatMemory, HelpDeskProperties properties) {
+                                  ChatMemory chatMemory, HelpDeskProperties properties,
+                                  AuditAdvisor audit, SafetyAdvisor safety,
+                                  TokenMeterAdvisor tokenMeter) {
         SearchRequest searchRequest = SearchRequest.builder()
                 .topK(properties.rag().topK())
                 .similarityThreshold(properties.rag().similarityThreshold())
@@ -43,8 +45,11 @@ public class AiConfig {
                         교환·환불 실행은 반드시 담당자 승인 대기 상태임을 알린다.
                         """)
                 .defaultAdvisors(
+                        audit,
+                        safety,
                         MessageChatMemoryAdvisor.builder(chatMemory).build(),
-                        QuestionAnswerAdvisor.builder(vectorStore).searchRequest(searchRequest).build())
+                        QuestionAnswerAdvisor.builder(vectorStore).searchRequest(searchRequest).build(),
+                        tokenMeter)
                 .build();
     }
 }

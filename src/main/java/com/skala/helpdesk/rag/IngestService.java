@@ -33,6 +33,7 @@ public class IngestService {
         this.properties = properties;
     }
 
+    @Transactional
     public IngestResult ingest(MultipartFile file, String docType, String department,
                                String title, String version) throws IOException {
         String source = safeFilename(file.getOriginalFilename());

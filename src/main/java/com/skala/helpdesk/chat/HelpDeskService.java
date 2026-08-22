@@ -18,14 +18,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 
 @Service
 public class HelpDeskService {
+
+    private static final Logger log = LoggerFactory.getLogger(HelpDeskService.class);
 
     private static final Pattern ORDER_ID = Pattern.compile("(?<!\\d)(\\d{4,20})(?!\\d)");
     private static final List<String> POLICY_WORDS = List.of("반품", "환불", "교환", "규정", "정책", "취소");
@@ -37,7 +41,7 @@ public class HelpDeskService {
     private final OrderTools orderTools;
     private final TicketTools ticketTools;
     private final AuditService audit;
-    private final ObjectProvider<ChatClient> chatClients;
+    private final ObjectProvider<AiChatGateway> aiGateways;
     private final HelpDeskProperties properties;
 
     public HelpDeskService(KnowledgeSearchService search,
@@ -46,7 +50,7 @@ public class HelpDeskService {
                            OrderTools orderTools,
                            TicketTools ticketTools,
                            AuditService audit,
-                           ObjectProvider<ChatClient> chatClients,
+                           ObjectProvider<AiChatGateway> aiGateways,
                            HelpDeskProperties properties) {
         this.search = search;
         this.memory = memory;
@@ -54,7 +58,7 @@ public class HelpDeskService {
         this.orderTools = orderTools;
         this.ticketTools = ticketTools;
         this.audit = audit;
-        this.chatClients = chatClients;
+        this.aiGateways = aiGateways;
         this.properties = properties;
     }
 
@@ -91,12 +95,14 @@ public class HelpDeskService {
 
         String answer = deterministicAnswer(policyQuestion, hits, tool, warnings);
         boolean fallback = true;
-        ChatClient client = properties.ai().enabled() ? chatClients.getIfAvailable() : null;
-        if (client != null && (!hits.isEmpty() || tool != null)) {
+        AiChatGateway gateway = properties.ai().enabled() ? aiGateways.getIfAvailable() : null;
+        if (gateway != null && (!hits.isEmpty() || tool != null)) {
             try {
-                answer = groundedAiAnswer(client, question, conversationId, hits, tool);
+                answer = gateway.call(groundedPrompt(question, hits, tool), conversationId);
                 fallback = false;
             } catch (RuntimeException failure) {
+                log.warn("AI 채팅 호출 실패. 로컬 폴백을 사용합니다. type={}, cause={}",
+                        failure.getClass().getSimpleName(), rootMessage(failure));
                 warnings.add("AI 모델 연결이 불안정해 검증 가능한 기본 응답으로 전환했습니다.");
             }
         }
@@ -107,12 +113,40 @@ public class HelpDeskService {
                 tool == null ? null : tool.pendingApproval(), List.copyOf(warnings));
     }
 
+    /** 실제 모델 스트림을 사용하며, AI 비활성/장애 시 검증 가능한 로컬 답변을 흘려보낸다. */
+    public StreamingAnswer stream(String question, String userId, String sessionId) {
+        long started = System.nanoTime();
+        Prepared prepared = prepare(question, userId, sessionId);
+        AiChatGateway gateway = properties.ai().enabled() ? aiGateways.getIfAvailable() : null;
+        if (gateway == null || (prepared.hits().isEmpty() && prepared.tool() == null)) {
+            String fallback = prepared.fallbackAnswer();
+            completeStream(prepared, fallback, started, true);
+            return new StreamingAnswer(tokenize(fallback), prepared.sources(), prepared.tool() != null,
+                    prepared.pendingApproval(), prepared.warnings(), prepared.conversationId());
+        }
+
+        StringBuilder collected = new StringBuilder();
+        Flux<String> content = gateway.stream(groundedPrompt(question, prepared.hits(), prepared.tool()),
+                        prepared.conversationId())
+                .doOnNext(collected::append)
+                .doOnComplete(() -> completeStream(prepared, collected.toString(), started, false))
+                .onErrorResume(error -> {
+                    log.warn("AI 스트리밍 호출 실패. 로컬 폴백을 사용합니다. type={}, cause={}",
+                            error.getClass().getSimpleName(), rootMessage(error));
+                    prepared.warnings().add("AI 모델 연결이 불안정해 검증 가능한 기본 응답으로 전환했습니다.");
+                    String fallback = prepared.fallbackAnswer();
+                    completeStream(prepared, fallback, started, true);
+                    return tokenize(fallback);
+                });
+        return new StreamingAnswer(content, prepared.sources(), prepared.tool() != null,
+                prepared.pendingApproval(), prepared.warnings(), prepared.conversationId());
+    }
+
     public void clearMemory(String userId, String sessionId) {
         memory.clear(memory.conversationId("default", userId, sessionId));
     }
 
-    private String groundedAiAnswer(ChatClient client, String question, String conversationId,
-                                    List<SearchHit> hits, ToolOutcome tool) {
+    private String groundedPrompt(String question, List<SearchHit> hits, ToolOutcome tool) {
         StringBuilder prompt = new StringBuilder("고객 질문: ").append(question).append("\n\n");
         if (tool != null) prompt.append("검증된 도구 결과:\n").append(tool.message()).append("\n\n");
         if (!hits.isEmpty()) {
@@ -122,11 +156,59 @@ public class HelpDeskService {
                         .append(hit.content()).append("\n");
             }
         }
-        return client.prompt()
-                .user(prompt.toString())
-                .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, conversationId))
-                .call()
-                .content();
+        return prompt.toString();
+    }
+
+    private Prepared prepare(String question, String userId, String sessionId) {
+        safety.validate(question);
+        String conversationId = memory.conversationId("default", userId, sessionId);
+        List<ConversationMessage> history = memory.recent(conversationId);
+        memory.remember(conversationId, "USER", question.trim());
+        ToolOutcome tool = null;
+        List<String> warnings = new ArrayList<>();
+        boolean policyQuestion = containsAny(question, POLICY_WORDS);
+        Optional<String> explicitOrder = extractOrderId(question);
+        Optional<String> contextualOrder = explicitOrder.or(() -> hasContextReference(question)
+                ? lastOrderId(history) : Optional.empty());
+        if (isTicketRequest(question)) {
+            if (contextualOrder.isPresent()) {
+                String type = question.contains("교환") || question.contains("바꿔") ? "EXCHANGE" : "REFUND";
+                tool = ticketTools.requestTicket(contextualOrder.get(), type, question, userId, conversationId);
+            } else warnings.add("교환·환불 접수에는 주문번호가 필요합니다.");
+        } else if (isOrderLookup(question) && explicitOrder.isPresent()) {
+            tool = orderTools.orderStatus(explicitOrder.get(), userId, conversationId);
+        } else if (policyQuestion && contextualOrder.isPresent()) {
+            tool = orderTools.orderStatus(contextualOrder.get(), userId, conversationId);
+        }
+        String searchQuery = policyQuestion ? expandPolicyQuery(question, contextualOrder.orElse(null)) : question;
+        List<SearchHit> hits = shouldSearch(question, policyQuestion, tool) ? search.search(searchQuery, null) : List.of();
+        List<Source> sources = distinctSources(hits);
+        String fallback = deterministicAnswer(policyQuestion, hits, tool, warnings);
+        return new Prepared(conversationId, userId, hits, sources, tool, warnings, fallback);
+    }
+
+    private void completeStream(Prepared prepared, String answer, long started, boolean fallback) {
+        memory.remember(prepared.conversationId(), "ASSISTANT", answer);
+        audit.chat(prepared.userId(), prepared.conversationId(), true, elapsedMs(started),
+                prepared.tool() != null, prepared.sources().size(), fallback);
+    }
+
+    private Flux<String> tokenize(String answer) {
+        return Flux.fromStream(TOKEN.matcher(answer).results().map(MatchResult::group));
+    }
+
+    private static final Pattern TOKEN = Pattern.compile("\\S+\\s*");
+
+    public record StreamingAnswer(Flux<String> content, List<Source> sources, boolean toolUsed,
+                                  ToolOutcome.PendingApproval pendingApproval, List<String> warnings,
+                                  String conversationId) {}
+
+    private record Prepared(String conversationId, String userId, List<SearchHit> hits,
+                            List<Source> sources, ToolOutcome tool, List<String> warnings,
+                            String fallbackAnswer) {
+        ToolOutcome.PendingApproval pendingApproval() {
+            return tool == null ? null : tool.pendingApproval();
+        }
     }
 
     private String deterministicAnswer(boolean policyQuestion, List<SearchHit> hits,
@@ -205,5 +287,14 @@ public class HelpDeskService {
 
     private long elapsedMs(long started) {
         return (System.nanoTime() - started) / 1_000_000;
+    }
+
+    private String rootMessage(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        String message = root.getMessage();
+        if (message == null || message.isBlank()) return root.getClass().getSimpleName();
+        return message.replaceAll("(?i)(bearer\\s+)[^\\s,]+", "$1[redacted]")
+                .replaceAll("(?i)(api[_ -]?key[^:]{0,20}:?\\s*)[^\\s,]+", "$1[redacted]");
     }
 }

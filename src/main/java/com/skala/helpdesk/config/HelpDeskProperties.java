@@ -9,6 +9,7 @@ public record HelpDeskProperties(
         Memory memory,
         Safety safety,
         Stream stream,
+        Observability observability,
         Approval approval) {
 
     public HelpDeskProperties {
@@ -16,7 +17,8 @@ public record HelpDeskProperties(
         rag = rag == null ? new Rag(5, 0.12, 800, 120) : rag;
         memory = memory == null ? new Memory(20) : memory;
         safety = safety == null ? new Safety(4000) : safety;
-        stream = stream == null ? new Stream(12) : stream;
+        stream = stream == null ? new Stream(12, 60) : stream;
+        observability = observability == null ? new Observability(1200) : observability;
         approval = approval == null ? new Approval("dev-admin-token") : approval;
     }
 
@@ -43,9 +45,16 @@ public record HelpDeskProperties(
         }
     }
 
-    public record Stream(long tokenDelayMs) {
+    public record Stream(long tokenDelayMs, long timeoutSeconds) {
         public Stream {
             if (tokenDelayMs < 0) tokenDelayMs = 0;
+            if (timeoutSeconds < 1) timeoutSeconds = 60;
+        }
+    }
+
+    public record Observability(int averageTokenLimit) {
+        public Observability {
+            if (averageTokenLimit < 1) averageTokenLimit = 1200;
         }
     }
 

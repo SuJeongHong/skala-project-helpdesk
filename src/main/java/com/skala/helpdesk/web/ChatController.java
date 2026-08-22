@@ -11,8 +11,6 @@ import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.time.Duration;
 import java.util.List;
-import java.util.regex.MatchResult;
-import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -26,8 +24,6 @@ import reactor.core.publisher.Flux;
 @RestController
 @RequestMapping("/api/chat")
 public class ChatController {
-
-    private static final Pattern TOKEN = Pattern.compile("\\S+\\s*");
 
     private final HelpDeskService service;
     private final HelpDeskProperties properties;
@@ -48,20 +44,20 @@ public class ChatController {
     public Flux<ServerSentEvent<ChatEvent>> stream(@Valid @RequestBody AskRequest request,
                                                     Principal principal,
                                                     @RequestHeader(value = "X-User-Id", required = false) String userHeader) {
-        AnswerDto answer = service.ask(request.question(), UserIdentity.resolve(principal, userHeader), request.sessionId());
-        List<ServerSentEvent<ChatEvent>> tokenEvents = TOKEN.matcher(answer.answer()).results()
-                .map(MatchResult::group)
-                .map(token -> event("token", new ChatEvent(token, null, null, null, null)))
-                .toList();
-        Flux<ServerSentEvent<ChatEvent>> tokens = Flux.fromIterable(tokenEvents);
-        if (properties.stream().tokenDelayMs() > 0) {
-            tokens = tokens.delayElements(Duration.ofMillis(properties.stream().tokenDelayMs()));
-        }
+        var answer = service.stream(request.question(), UserIdentity.resolve(principal, userHeader), request.sessionId());
+        Flux<ServerSentEvent<ChatEvent>> tokens = answer.content()
+                .map(token -> event("token", new ChatEvent(token, null, null, null, null)));
         ServerSentEvent<ChatEvent> sources = event("sources", new ChatEvent(null, answer.sources(),
                 answer.toolUsed(), answer.pendingApproval(), answer.warnings()));
         ServerSentEvent<ChatEvent> done = event("done", new ChatEvent(null, null,
                 answer.toolUsed(), answer.pendingApproval(), answer.warnings()));
-        return tokens.concatWithValues(sources, done);
+        return tokens.concatWithValues(sources, done)
+                .timeout(Duration.ofSeconds(properties.stream().timeoutSeconds()))
+                .doOnCancel(() -> System.getLogger(ChatController.class.getName())
+                        .log(System.Logger.Level.INFO, "SSE client cancelled conversation=" + answer.conversationId()))
+                .onErrorResume(error -> Flux.just(event("error",
+                        new ChatEvent("응답이 지연되거나 모델 연결에 실패했습니다.", null, null, null,
+                                List.of("stream-error")))));
     }
 
     @DeleteMapping("/memory")

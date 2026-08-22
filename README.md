@@ -50,4 +50,59 @@ OPENAI_API_KEY=... HELPDESK_AI_ENABLED=true ./gradlew bootRun
 ./gradlew test
 ```
 
-테스트는 외부 API를 호출하지 않고 인메모리 H2에서 RAG 출처, 주문 소유권, 멀티턴 메모리, 승인 게이트, 민감정보 차단과 SSE 계약을 확인합니다.
+테스트는 외부 API를 호출하지 않고 인메모리 H2에서 다음을 확인합니다.
+
+- RAG 출처, 재인제스트, 주문 소유권, 멀티턴 메모리와 승인 게이트
+- 실제 `ChatClient.stream()` 경로와 `token -> sources -> done` SSE 계약
+- Safety Advisor가 Memory Advisor보다 먼저 실행되는 순서
+- 프롬프트 인젝션·권한 우회·민감정보·비용 공격을 포함한 레드팀 10종
+- 모델 장애 시 근거가 있는 로컬 답변으로 전환되는 폴백
+- `golden-set.json`의 답변 키워드·출처·도구 사용 품질 계약
+- AI 비활성 로컬 경로의 비스트리밍 P95 5초 기준
+
+실행 중인 애플리케이션을 대상으로 100회 P95를 측정하려면 다음을 사용합니다.
+
+```bash
+./scripts/verify-p95.sh
+```
+
+요청 수와 대상 주소를 변경할 수 있습니다.
+
+```bash
+HELPDESK_LOAD_REQUESTS=200 \
+HELPDESK_BASE_URL=http://localhost:8080 \
+./scripts/verify-p95.sh
+```
+
+## 관찰 가능성
+
+실제 AI 사용 시 Advisor 체인이 모델 메타데이터를 Micrometer에 기록합니다.
+
+| 메트릭 | 의미 |
+|---|---|
+| `helpdesk.ai.tokens` | prompt, completion, total 토큰 |
+| `helpdesk.ai.latency` | 모델 호출 구간 지연 |
+| `helpdesk.ai.finish` | stop, length 등 종료 원인 |
+| `helpdesk.ai.token.limit.exceeded` | 평균 토큰 기준 초과 횟수 |
+| `helpdesk.chat.requests` | 전체 채팅·폴백 여부 |
+| `helpdesk.tool.calls` | 도구별 성공·실패 |
+
+Prometheus 원문은 다음에서 확인합니다.
+
+```bash
+curl http://localhost:8080/actuator/prometheus
+```
+
+출력 토큰은 기본 600개, 관찰 기준은 전체 1,200개로 설정되어 있으며 각각
+`spring.ai.openai.chat.options.max-tokens`, `helpdesk.observability.average-token-limit`에서 조정합니다.
+
+## Advisor 순서
+
+실제 AI 호출에는 다음 순서를 적용합니다.
+
+```text
+AuditAdvisor -> SafetyAdvisor -> MessageChatMemoryAdvisor
+             -> QuestionAnswerAdvisor -> TokenMeterAdvisor
+```
+
+위험 입력은 메모리와 RAG에 전달되기 전에 차단합니다. 서비스 진입점에서도 같은 검사를 수행하여 AI 비활성 폴백 경로까지 동일한 정책을 적용합니다.

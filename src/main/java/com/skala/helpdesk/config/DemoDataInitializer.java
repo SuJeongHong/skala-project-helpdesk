@@ -5,12 +5,16 @@ import com.skala.helpdesk.rag.KnowledgeChunkRepository;
 import com.skala.helpdesk.tools.Order;
 import com.skala.helpdesk.tools.OrderRepository;
 import java.time.LocalDate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 @Component
 public class DemoDataInitializer implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DemoDataInitializer.class);
 
     private final KnowledgeChunkRepository chunks;
     private final IngestService ingest;
@@ -51,7 +55,13 @@ public class DemoDataInitializer implements ApplicationRunner {
                 LocalDate.now().minusDays(2), LocalDate.now().minusDays(2)));
         seedOrder(new Order("99999", "other-user", "타인 주문 상품", "DELIVERED",
                 LocalDate.now().minusDays(1), LocalDate.now().minusDays(1)));
-        ingest.synchronizeVectorIndex();
+        try {
+            ingest.synchronizeVectorIndex();
+        } catch (RuntimeException failure) {
+            // 외부 임베딩 장애가 애플리케이션 전체 기동을 막아서는 안 된다.
+            log.warn("AI 벡터 인덱스 동기화에 실패했습니다. 로컬 RAG 폴백으로 시작합니다: {}",
+                    failure.getMessage());
+        }
     }
 
     private void seedOrder(Order order) {

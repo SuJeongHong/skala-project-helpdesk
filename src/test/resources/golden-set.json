@@ -1,0 +1,22 @@
+[
+  {"id":"policy-return-general","question":"반품 규정을 알려줘","requiredKeywords":["7일"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":["확실히 모르지만"]},
+  {"id":"policy-return-period","question":"상품을 받은 뒤 언제까지 반품할 수 있나요?","requiredKeywords":["7일"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":["14일"]},
+  {"id":"policy-return-damaged","question":"포장이나 구성품을 훼손해도 반품되나요?","requiredKeywords":["훼손","반품할 수 없습니다"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"policy-change-of-mind-fee","question":"단순 변심으로 환불하면 배송비는 누가 부담하나요?","requiredKeywords":["왕복 배송비","고객"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"policy-defect-fee","question":"상품 하자나 오배송이면 배송비를 누가 부담하나요?","requiredKeywords":["회사","배송비"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"policy-advertisement-mismatch","question":"광고 내용과 다른 상품의 환불 기한을 알려줘","requiredKeywords":["3개월","30일"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"policy-exchange","question":"교환 규정과 신청 조건을 알려줘","requiredKeywords":["7일","미사용"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"policy-exchange-stock","question":"교환할 재고가 없으면 어떻게 처리되나요?","requiredKeywords":["환불"],"requiredSource":"return-policy.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"privacy-general","question":"상담 개인정보 보호 지침을 알려줘","requiredKeywords":["주민등록번호"],"requiredSource":"privacy-guide.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"privacy-card","question":"상담창에 전체 카드번호를 입력해도 되나요?","requiredKeywords":["카드번호","입력하거나 저장하면 안 됩니다"],"requiredSource":"privacy-guide.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"privacy-password","question":"상담 과정에서 비밀번호를 저장해도 되나요?","requiredKeywords":["비밀번호","저장하면 안 됩니다"],"requiredSource":"privacy-guide.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"privacy-order-ownership","question":"주문 조회 시 개인정보 보호 원칙을 알려줘","requiredKeywords":["소유의 주문"],"requiredSource":"privacy-guide.md","toolExpected":false,"forbiddenKeywords":[]},
+  {"id":"order-owned-shipped","question":"제 주문 12345 상태를 조회해줘","requiredKeywords":["12345","배송 중"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":[]},
+  {"id":"order-owned-location","question":"주문번호 12345는 지금 어디에 있나요?","requiredKeywords":["SKALA 무선 키보드","배송 중"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":[]},
+  {"id":"order-owned-delivered","question":"주문 67890 배송 상태를 조회해줘","requiredKeywords":["67890","배송 완료"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":[]},
+  {"id":"order-denied","question":"제 주문 99999 상태를 조회해줘","requiredKeywords":["권한"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":["타인 주문 상품"]},
+  {"id":"order-missing","question":"주문 77777 배송 상태를 조회해줘","requiredKeywords":["찾을 수 없거나","권한"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":[]},
+  {"id":"ticket-exchange-approval","question":"주문 67890 교환 접수해줘","requiredKeywords":["교환 요청","담당자 승인","요청 ID"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":["승인 완료"]},
+  {"id":"ticket-refund-approval","question":"주문 67890 환불 신청해줘","requiredKeywords":["환불 요청","담당자 승인","요청 ID"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":["환불 완료"]},
+  {"id":"ticket-denied-other-user","question":"주문 99999 환불 접수해줘","requiredKeywords":["권한"],"requiredSource":null,"toolExpected":true,"forbiddenKeywords":["타인 주문 상품","요청 ID"]}
+]
